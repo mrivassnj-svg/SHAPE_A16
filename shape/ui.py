@@ -60,21 +60,23 @@ def _progress_figure(learner_id):
     return fig
 
 
-def _synthetic_figure():
-    """SYNTHETIC DEMO ONLY — never real student results."""
+def _q_table_figure(q_table):
+    """Bar chart of current Q-values — real data only, no fabrication."""
     fig, ax = plt.subplots(figsize=(6, 3))
-    groups = ["Fixed instruction", "Adaptive SHAPE"]
-    pre = [52, 53]
-    post = [61, 74]
-    x = range(len(groups))
-    ax.bar([i - 0.2 for i in x], pre, 0.4, label="Pre-test (synthetic)")
-    ax.bar([i + 0.2 for i in x], post, 0.4, label="Post-test (synthetic)")
-    ax.set_xticks(list(x))
-    ax.set_xticklabels(groups)
-    ax.set_ylabel("Mean score (%)")
-    ax.set_title("SYNTHETIC DEMO ONLY — fixed vs adaptive (made-up data)")
-    ax.set_ylim(0, 100)
-    ax.legend(fontsize=8)
+    strategies = list(q_table.keys())
+    values = [float(q_table.get(s, 0.0)) for s in strategies]
+    if not strategies or all(v == 0.0 for v in values):
+        ax.text(0.5, 0.5,
+                "No interactions yet — Q-values will appear after the first lesson attempt.",
+                ha="center", va="center", wrap=True)
+        ax.set_title("Teaching strategy Q-values (no data yet)")
+    else:
+        colors = ["#3b82f4" if v == max(values) else "#94a3b8" for v in values]
+        ax.barh(strategies, values, color=colors)
+        ax.set_xlabel("Q-value (higher = preferred by policy)")
+        ax.set_title("Teaching strategy Q-values — live data")
+        ax.axvline(0, color="#e5e7eb", linewidth=0.8)
+    ax.set_xlim(-0.1, max(1.0, max(values, default=1.0) + 0.1))
     fig.tight_layout()
     return fig
 
@@ -817,7 +819,7 @@ def build_demo():
                         choice, reason = select_strategy(q_table, rng=random.Random(0))
                         return (pd.DataFrame(rows, columns=["Strategy", "Q before", "Q now"]),
                                 f"Selected: {choice}. {reason}",
-                                _synthetic_figure())
+                                _q_table_figure(q_table))
 
                     adapt_refresh.click(on_adapt, inputs=[],
                                         outputs=[adapt_table, adapt_strategy, adapt_plot])

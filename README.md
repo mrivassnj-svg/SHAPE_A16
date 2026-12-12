@@ -51,7 +51,7 @@ SHAPE_Agent16/
 │   └── ui.py          ← Gradio interface (learner tabs + dev panel)
 ├── src/               ← Memory lifecycle (shape_memory, shape_consolidate, shape_recall_probe, shape_stability_check)
 ├── shape_launch.py    ← Entry point — run this to start the app
-├── tests/             ← 113 unit tests across 3 files (no API key required)
+├── tests/             ← 38 tests (shape/ package, no deps) + src/ memory tests
 ├── docs/              ← Proposal PDF, final report PDF, architecture docs
 ├── SHAPE_A16_Execution_Sequence.md  ← 8-step execution sequence (required final project doc)
 ├── requirements.txt
@@ -118,8 +118,16 @@ os.environ["OPENAI_API_KEY"] = userdata.get("OPENAI_API_KEY")
 
 ```bash
 pip install pytest
+python -m pytest tests/test_shape_package.py -v
+# 38 tests covering shape/ package — no API key, no network required
+```
+
+To run the full suite including the `src/` memory lifecycle modules:
+
+```bash
 python -m pytest tests/ -v
-# 113 tests across 3 files — all should pass
+# test_shape_package.py: 38 tests (shape/ package — fast, no deps)
+# test_shape.py + test_memory_protocol.py: cover src/ modules
 ```
 
 ---
