@@ -6,7 +6,7 @@
 
 ## 1. Overview
 
-SHAPE is a multi-agent collaborative system (Option 3) implemented as an Interactive Learning Companion. One orchestrator coordinates four specialized agent roles, all served by a single LLM (or a labelled local fallback). The learner interacts through a Gradio application in Google Colab. Learner state persists in SQLite. A handheld hardware layer (Raspberry Pi Zero 2 W, Pico W, CYD boards) is a later, optional milestone and is not required for the Colab demonstration.
+SHAPE is an **Option 4 — Interactive Learning Companion**. It incorporates multi-agent collaboration (four specialised instructional roles) as an internal implementation pattern within Option 4, not as a separate project option. One orchestrator coordinates four specialized agent roles, all served by a single LLM (or a labelled local fallback). The learner interacts through a Gradio application in Google Colab. Learner state persists in SQLite. A handheld hardware layer (Raspberry Pi Zero 2 W, Pico W, CYD boards) is a later, optional milestone and is not required for the Colab demonstration.
 
 ```
 Learner ──► Gradio UI (Tabs A–F) ──► Orchestrator ──► Instructor / Debugger /

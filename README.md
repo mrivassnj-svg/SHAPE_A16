@@ -1,27 +1,20 @@
-# SHAPE — Interactive Learning Companion
+# SHAPE A16 — Interactive Learning Companion
 
 **Course:** ITAI2376 — Artificial Intelligence
 **Section:** 14562
 **Institution:** Houston Community College
 **Project Option:** Option 4 — Interactive Learning Companion
-**Engine:** SHAPE Core · **Extension:** Agent 16
 
 ---
 
 ## Team Members
 
-| Name | GitHub | Role |
+| Full Name | GitHub | Role |
 |---|---|---|
 | **Michael Rivas** | [mrivassnj-svg](https://github.com/mrivassnj-svg) | Integration, Project Coordination, System Architecture |
-| **Cherluk** | [yu-cyber01](https://github.com/yu-cyber01) | Learning Design and Instructional Experience |
-| **Olu** | [bukolakuks](https://github.com/bukolakuks) | Agent Behavior, Interaction Engineering, Tool Integration |
-| **Taki** | [Anis93u](https://github.com/Anis93u) | Evaluation, Testing, and Learning Analytics |
-| Full Name | Role |
-|---|---|
-| **Michael Rivas** | Integration, Project Coordination, System Architecture |
-| **Cherluk (github.com/yu-cyber01)** | Learning Design and Instructional Experience |
-| **Olu (github.com/bukolakuks)** | Agent Behavior, Interaction Engineering, Tool Integration |
-| **Taki (github.com/Anis93u)** | Evaluation, Testing, and Learning Analytics |
+| **Cherluk Sumdin** | [yu-cyber01](https://github.com/yu-cyber01) | Learning Design and Instructional Experience |
+| **Olubukola Kukoyi** | [bukolakuks](https://github.com/bukolakuks) | Agent Behavior, Interaction Engineering, Tool Integration |
+| **Taki Eddine Boubekri** | [Anis93u](https://github.com/Anis93u) | Evaluation, Testing, and Learning Analytics |
 
 ---
 
@@ -38,7 +31,7 @@ non-coding team members through a Gradio web interface, and applies reinforcemen
 - **Multi-agent architecture** — four specialised sub-agent personas: Instructor, Debugger,
   Evaluator, Learning Strategist
 - **8-Step Reasoning Cycle** — ReAct pattern with Chain-of-Thought scratchpad
-- **Tool 1: Python Classroom Exercise Runner** — AST-validated safe code execution
+- **Tool 1: Python Classroom Exercise Runner** — AST pre-check + subprocess execution with 5-second hard timeout
 - **Tool 2: Local Keyword Retrieval** — searches instructor-curated curriculum in SQLite
 - **RL Policy** — contextual bandit over 5 teaching strategies with Q-value updates
 - **Live Lesson Builder** — Gradio UI tab lets non-coders add curriculum entries instantly
@@ -53,13 +46,14 @@ SHAPE_Agent16/
 ├── shape/
 │   ├── agents.py      ← 8-step orchestrator + four sub-agent personas
 │   ├── store.py       ← SQLite layer (shape.db) + episodic memory functions
-│   ├── tools.py       ← Tool 1 (Python runner) + Tool 2 (lesson retrieval)
-│   ├── safety.py      ← Input validation, AST check, injection detection
+│   ├── tools.py       ← Tool 1 (Python runner, subprocess+timeout) + Tool 2 (lesson retrieval)
 │   ├── policy.py      ← ε-greedy contextual bandit (Q-value RL policy)
 │   └── ui.py          ← Gradio interface (learner tabs + dev panel)
+├── src/               ← Memory lifecycle (shape_memory, shape_consolidate, shape_recall_probe, shape_stability_check)
 ├── shape_launch.py    ← Entry point — run this to start the app
-├── tests/             ← 75 unit tests (no API key required)
-├── docs/              ← Proposal PDF and architecture docs
+├── tests/             ← 113 unit tests across 3 files (no API key required)
+├── docs/              ← Proposal PDF, final report PDF, architecture docs
+├── SHAPE_A16_Execution_Sequence.md  ← 8-step execution sequence (required final project doc)
 ├── requirements.txt
 └── README.md
 ```
@@ -79,7 +73,7 @@ SHAPE_Agent16/
 ### Local setup (Linux / macOS / Kali)
 
 ```bash
-git clone https://github.com/mrivassnj-svg/SHAPE_Agent16.git
+git clone https://github.com/mrivassnj-svg/SHAPE_A16.git
 cd SHAPE_Agent16
 pip install -r requirements.txt
 python shape_launch.py
@@ -125,7 +119,7 @@ os.environ["OPENAI_API_KEY"] = userdata.get("OPENAI_API_KEY")
 ```bash
 pip install pytest
 python -m pytest tests/ -v
-# 75 tests — all should pass
+# 113 tests across 3 files — all should pass
 ```
 
 ---
@@ -136,9 +130,9 @@ All deliverables follow the required convention `TypeOfDeliverable_NameOfStudent
 
 | File | Deliverable type | Status |
 |---|---|---|
-| `FNProposalMichaelRivasGroup3ITAI237614562.pdf` | Project Proposal | ✓ Submitted |
-| `FN_Report_MichaelRivas_Group3_ITAI2376_14562.pdf` | Final Report | Due Dec 6 |
-| `FN_Demo_MichaelRivas_Group3_ITAI2376_14562.mp4` | Demo Video | Due Dec 6 |
+| `docs/FN_Proposal_MichaelRivas_Group3_ITAI2376_14562.pdf` | Project Proposal | ✓ Submitted |
+| `docs/FN_Report_MichaelRivas_Group3_ITAI2376_14562.pdf` | Final Report | ✓ Submitted |
+| `FN_Demo_MichaelRivas_Group3_ITAI2376_14562_(FINAL).mp4` | Demo Video | ✓ Submitted Dec 7 |
 
 ---
 
@@ -303,3 +297,57 @@ Two tables are added to `shape.db` (migration-safe — `IF NOT EXISTS`):
 ## License
 
 For educational use only — Houston Community College ITAI2376.
+
+---
+
+## Resource Requirements
+
+| Resource | Specification |
+|---|---|
+| Compute | Google Colab (CPU runtime) or any laptop with Python 3.10+ |
+| LLM API | Groq API key (free, no credit card) **or** OpenAI gpt-3.5-turbo (~$0.002/1K tokens; dev budget < $5). Without any key: local fallback mode, all features work. |
+| Storage | SQLite `shape.db` < 10 MB for 1,000 turns |
+| Dependencies | `gradio>=4.36`, `openai>=1.30`, Python 3.10+ — see `requirements.txt` |
+| Token budget | Curriculum context capped at 3 × 600 chars; tool output capped at 2,000 chars; `max_tokens=600` per LLM call |
+
+API key stored only in environment variable or Colab Secrets — never in source code.
+
+---
+
+## Development Milestones
+
+| Milestone | Owner | Date |
+|---|---|---|
+| Proposal submitted | Michael Rivas | Nov 13, 2026 |
+| DB schema + safety layer | Michael Rivas / Olu | Nov 17 |
+| Tool 1 (runner) + Tool 2 (retrieval) | Olu | Nov 20 |
+| RL policy module | Taki | Nov 22 |
+| Orchestrator 8-step loop | Michael Rivas | Nov 26 |
+| Gradio UI + Lesson Builder | Cherluk | Nov 28 |
+| Curriculum seeded (6 lessons) | Cherluk / Olu | Nov 30 |
+| Assessment module | Taki | Dec 2 |
+| End-to-end testing (113 tests) | All | Dec 3–4 |
+| Demo video | All | Dec 5 |
+| Final report | All | Dec 6 |
+| Final submission | Michael Rivas | Dec 7 |
+
+---
+
+## Risk Assessment
+
+| Risk | Likelihood | Impact | Mitigation |
+|---|---|---|---|
+| OpenAI cost overrun | Medium | High | Use Groq (free); billing cap $10 |
+| Learner code crashes runner | High | Low | 5s subprocess timeout; AST scan |
+| Gradio session loss | Medium | Medium | All state in SQLite; survives refresh |
+| LLM hallucination | Medium | Medium | Tool 2 injects authoritative curriculum |
+| Team availability | Low | High | Each module is independent + testable |
+| RL policy slow to converge | Low | Low | Optimistic init Q=0.0; ε=0.10 |
+
+---
+
+## Execution Sequence
+
+See [`SHAPE_A16_Execution_Sequence.md`](SHAPE_A16_Execution_Sequence.md) for the full
+8-step documented sequence, proposal ↔ implementation cross-reference, and known gaps.
+

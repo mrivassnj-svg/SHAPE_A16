@@ -139,10 +139,17 @@ def route_intent(text):
 def orchestrate(learner_id, message, lesson_id="L1", code=None, hints_used=0,
                 q_table=None, rng=None,
                 session_id="default", turn_number=0, db_path="shape.db"):
-    """The 8-step reasoning cycle, in code:
-    1 receive/validate, 2 retrieve context, 3 plan, 4 select agent+tool,
-    5 execute, 6 evaluate, 7 update memory/policy, 8 explain.
-    Returns a dict the UI displays in the Agent Workspace tab."""
+    """The 8-step reasoning cycle — fixed RL attribution and message passthrough.
+
+    Key corrections vs prior version:
+    - Strategy is selected BEFORE the response is generated (step 3), so the
+      strategy that produced the instruction is the one that gets credited.
+    - The original learner message is passed into agent_reply() so the LLM
+      answers the actual question, not a generic lesson concept.
+    - Policy update (step 7) rewards the strategy chosen in step 3.
+
+    Returns a dict the UI displays in the Agent Workspace tab.
+    """
     log = []
     # 1. Receive and validate.
     if not isinstance(message, str) or not message.strip():
@@ -150,78 +157,87 @@ def orchestrate(learner_id, message, lesson_id="L1", code=None, hints_used=0,
                 "tool_calls": [], "response": "Please type a question, or submit some code.",
                 "mode": "Local fallback", "log": ["1. Input empty — asked learner to try again."]}
     log.append("1. Received and validated learner input.")
+
     # 2. Retrieve context.
     lesson = get_lesson(lesson_id)
-    # Inject prior distilled memory as context (up to 3 subjects).
     _prior = get_distilled_memory(learner_id, db_path=db_path)
     _memory_ctx = "\n".join(
         f"[{m['subject']}]: {m['content']}" for m in _prior[:3]) if _prior else ""
     log.append(f"2. Retrieved context: lesson {lesson['id']} ({lesson['title']}), learner {learner_id}.")
-    # 3. Plan.
+
+    # 3. Plan: route to agent role AND select teaching strategy now,
+    #    before any response is generated, so the strategy is attributable.
     role = route_intent(message)
-    log.append(f"3. Planned: route to {role} Agent (intent from learner's words).")
-    # 4. Select agent + tool.
+    selected_strategy, strategy_reason = ("none", "No policy available.")
+    if q_table is not None:
+        selected_strategy, strategy_reason = select_strategy(q_table, rng=rng)
+    log.append(f"3. Planned: role={role}, strategy='{selected_strategy}' ({strategy_reason}).")
+
+    # 4. Select tool.
     tool_calls = []
     tool_result = None
     if code is not None:
         tool_calls.append({"tool": "run_code_tool", "input": code[:80]})
         tool_result = run_code_tool(code, lesson["expected_output"])
-        log.append(f"4. Selected tool run_code_tool for submitted code (passed={tool_result['passed']}).")
+        log.append(f"4. Tool run_code_tool called (passed={tool_result['passed']}).")
     elif any(w in message.lower() for w in ("lesson", "learn", "what is", "resource", "topic")):
         tool_calls.append({"tool": "retrieve_lesson_tool", "input": message})
         tool_result = retrieve_lesson_tool(message)
-        log.append(f"4. Selected tool retrieve_lesson_tool for a topic question (found={tool_result['found']}).")
+        log.append(f"4. Tool retrieve_lesson_tool called (found={tool_result['found']}).")
     else:
         log.append("4. No tool needed for this message.")
-    # 5. Execute + 6. Evaluate.
+
+    # 5. Execute + 6. Evaluate — build the detail string from tool result.
     if tool_result is not None and code is not None:
-        detail = (f"Your code {'passed' if tool_result['passed'] else 'did not pass'}. "
-                  f"Output: {tool_result['stdout'].strip()!r}. "
-                  f"Expected: {tool_result['expected']!r}. {tool_result.get('hint', '')}")
         if tool_result.get("error"):
-            role = "Debugger"
-            detail = tool_result["error"] + " " + tool_result.get("hint", "")
+            role = "Debugger"   # override: errors always go to Debugger
+        detail = (f"Learner asked: {message}\n"
+                  f"Code result: {'passed' if tool_result['passed'] else 'did not pass'}. "
+                  f"Output: {tool_result['stdout'].strip()!r}. "
+                  f"Expected: {tool_result['expected']!r}. "
+                  f"{tool_result.get('error', '')} {tool_result.get('hint', '')}")
     elif tool_result is not None:
-        detail = tool_result["message"]
+        detail = (f"Learner asked: {message}\n"
+                  f"Retrieved: {tool_result['message']}")
         if tool_result.get("lesson"):
-            detail += f" Lesson: {tool_result['lesson']['title']} — {tool_result['lesson']['concept']}"
+            detail += f"\nLesson: {tool_result['lesson']['title']} — {tool_result['lesson']['concept']}"
     else:
-        detail = lesson["concept"]
+        # Pass the actual learner message so the LLM answers the question asked.
+        detail = f"Learner asked: {message}\nLesson context: {lesson['concept']}"
     log.append("5. Executed the action.")
     log.append("6. Evaluated the result.")
-    # 7. Update memory/policy (only when a code result exists and a policy was given).
-    policy_note = "No policy update for this message."
+
+    # 7. Update memory/policy — reward the strategy selected in step 3.
+    policy_note = f"Strategy '{selected_strategy}' selected (pre-response). No code result to reward yet."
     if q_table is not None and code is not None and tool_result is not None:
         reward = reward_for(tool_result["passed"], hints_used)
-        strategy, reason = select_strategy(q_table, rng=rng)
-        before = q_table.get(strategy, 0.0)
-        update_q(q_table, strategy, reward)
-        policy_note = (f"Reward {reward:+.0f} for this attempt. Strategy '{strategy}' "
-                       f"Q {before:.2f} -> {q_table[strategy]:.2f}. {reason}")
-        log.append(f"7. Updated policy: {policy_note}")
+        before = q_table.get(selected_strategy, 0.0)
+        update_q(q_table, selected_strategy, reward)
+        policy_note = (f"Strategy '{selected_strategy}' selected pre-response, "
+                       f"rewarded {reward:+.0f} post-outcome. "
+                       f"Q: {before:.2f} -> {q_table[selected_strategy]:.2f}.")
+        log.append(f"7. Policy updated: {policy_note}")
     else:
-        log.append("7. No policy update (no code result in this message).")
-    # Log this turn as an episode (always — Q-table update is separate).
+        log.append(f"7. No reward this turn (no code submission). {policy_note}")
+
+    # Log this turn as an episode.
     _ep_type = "correction" if (tool_result and not tool_result.get("passed", True)) else "skill"
     log_episode(
-        session_id=session_id,
-        learner_id=learner_id,
-        turn_number=turn_number,
-        episode_type=_ep_type,
-        subject=lesson["title"],
-        content=message[:600],
+        session_id=session_id, learner_id=learner_id, turn_number=turn_number,
+        episode_type=_ep_type, subject=lesson["title"], content=message[:600],
         confidence="high" if (tool_result and tool_result.get("passed")) else "medium",
         db_path=db_path,
     )
     log.append(f"7b. Logged episode: type={_ep_type!r}, subject={lesson['title']!r}.")
-    # 8. Explain.
-    _ctx = f"Lesson {lesson['id']}: {lesson['title']}"
+
+    # 8. Explain — pass the full detail (which includes the learner's message) to the LLM.
+    _ctx = f"Lesson {lesson['id']}: {lesson['title']}. Teaching strategy: {selected_strategy}."
     if _memory_ctx:
-        _ctx += f"\n{_memory_ctx}"
+        _ctx += f"\nPrior learner context:\n{_memory_ctx}"
     response, mode = agent_reply(role, detail, context=_ctx)
-    log.append(f"8. Explained the outcome to the learner (via {role} Agent, {mode}).")
-    return {"agent": role, "decision": f"Routed to {role} Agent. {policy_note}",
-            "tool_calls": tool_calls, "response": response,
+    log.append(f"8. Response generated via {role} Agent ({mode}), strategy='{selected_strategy}'.")
+    return {"agent": role, "decision": f"Role={role}. {policy_note}",
+            "tool_calls": tool_calls, "response": response, "strategy": selected_strategy,
             "mode": mode, "log": log, "tool_result": tool_result}
 
 

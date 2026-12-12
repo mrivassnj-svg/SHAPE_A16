@@ -3,42 +3,29 @@
 Tool 1: run_code_tool — controlled Python exercise runner.
 Tool 2: retrieve_lesson_tool — lesson / HCC resource retrieval.
 
-LIMITATION, stated plainly: the AST check + restricted namespace below is
-a CLASSROOM exercise runner, not a hardened security sandbox. It blocks
-the obvious escapes (imports other than math/random, open/eval/exec,
-os/sys/subprocess, file access, dunder access), but it must NOT be used
-to run arbitrary untrusted public code. Never describe it as secure.
+Execution model: learner code is passed to a fresh child process via
+subprocess.run() with a hard 5-second timeout. The parent process is
+never at risk from infinite loops. The AST pre-check runs first as an
+additional layer to block obvious bad submissions before they reach the
+child process. Neither layer is a hardened OS-level sandbox; do not use
+this runner for untrusted public code.
 """
 import ast
-import io
+import subprocess
 import sys
-from contextlib import redirect_stdout
+import tempfile
+import textwrap
 
 from .store import LESSONS, RESOURCES, get_lesson
 
-# Design notes (Olu, @bukolakuks):
-# ALLOWED_IMPORTS is an allow-list, not a block-list. Unknown module
-# names simply do not exist in the namespace rather than being checked
-# against a list that could be incomplete. Tighter by default.
+# AST pre-check constants (Olu, @bukolakuks)
 ALLOWED_IMPORTS = {"math", "random"}
-# BANNED_NAMES covers builtins that could escape the sandbox or read
-# the filesystem. Kept as a named set so the test suite can assert against it.
 BANNED_NAMES = {"open", "eval", "exec", "compile", "__import__", "input",
                 "os", "sys", "subprocess", "socket", "pathlib", "globals",
                 "locals", "vars", "getattr", "setattr", "delattr", "breakpoint"}
-ALLOWED_BUILTINS = {"print": print, "len": len, "range": range, "str": str,
-                    "int": int, "float": float, "bool": bool, "list": list,
-                    "dict": dict, "set": set, "tuple": tuple, "sum": sum,
-                    "min": min, "max": max, "abs": abs, "round": round,
-                    "enumerate": enumerate, "zip": zip, "sorted": sorted,
-                    "reversed": reversed, "type": type,
-                    # __import__ is needed so `import math` / `import random`
-                    # (the only imports the AST check allows) can run at all.
-                    # Learner code may NOT call __import__ directly: the AST
-                    # check bans the name '__import__', and only math/random
-                    # pass the import check, so this cannot be used to reach
-                    # os/sys/subprocess.
-                    "__import__": __import__}
+
+EXEC_TIMEOUT = 5   # hard kill after N seconds (enforced by subprocess)
+OUTPUT_CAP   = 4096  # max stdout bytes returned
 
 
 def _check_code(code):
@@ -69,26 +56,58 @@ def _check_code(code):
 
 
 def run_code_tool(code, expected_output=None):
-    """Run learner code in a restricted namespace and compare stdout.
+    """Run learner code in a child process with a hard timeout.
+
+    Steps:
+      1. AST pre-check rejects banned names/imports before execution.
+      2. Code is written to a temp file and run via subprocess.run()
+         with a EXEC_TIMEOUT-second hard kill — infinite loops cannot
+         hang the application.
+      3. stdout is compared to expected_output.
 
     Returns dict: passed, stdout, expected, error, hint.
-    The runner is a classroom aid, NOT a hardened sandbox.
     """
-    error = _check_code(code)
-    if error:
+    # Step 1 — AST pre-check
+    ast_error = _check_code(code)
+    if ast_error:
         return {"passed": False, "stdout": "", "expected": expected_output or "",
-                "error": error, "hint": "Fix the problem above, then submit again."}
-    buf = io.StringIO()
-    safe_globals = {"__builtins__": dict(ALLOWED_BUILTINS)}
+                "error": ast_error, "hint": "Fix the problem above, then submit again."}
+
+    # Step 2 — Write to temp file and execute in child process
+    with tempfile.NamedTemporaryFile(mode="w", suffix=".py",
+                                     delete=False, encoding="utf-8") as tf:
+        tf.write(code)
+        tmp_path = tf.name
+
     try:
-        with redirect_stdout(buf):
-            exec(compile(code, "<exercise>", "exec"), safe_globals)
-    except Exception as e:  # noqa: BLE001 — learner errors are the point
-        return {"passed": False, "stdout": buf.getvalue(),
-                "expected": expected_output or "",
-                "error": f"{type(e).__name__}: {e}",
+        result = subprocess.run(
+            [sys.executable, tmp_path],
+            capture_output=True, text=True,
+            timeout=EXEC_TIMEOUT,
+        )
+        stdout = result.stdout[:OUTPUT_CAP]
+        stderr = result.stderr[:512].strip()
+    except subprocess.TimeoutExpired:
+        return {"passed": False, "stdout": "", "expected": expected_output or "",
+                "error": f"Timed out after {EXEC_TIMEOUT}s — check for an infinite loop.",
+                "hint": "Make sure every loop has a condition that eventually becomes False."}
+    except Exception as e:
+        return {"passed": False, "stdout": "", "expected": expected_output or "",
+                "error": f"Runner error: {e}",
+                "hint": "Try again or simplify your code."}
+    finally:
+        try:
+            import os as _os
+            _os.unlink(tmp_path)
+        except OSError:
+            pass
+
+    if result.returncode != 0 and stderr:
+        return {"passed": False, "stdout": stdout, "expected": expected_output or "",
+                "error": stderr,
                 "hint": "Read the error message: it usually names the line and the problem."}
-    stdout = buf.getvalue()
+
+    # Step 3 — Compare output
     if expected_output is None:
         return {"passed": True, "stdout": stdout, "expected": "",
                 "error": "", "hint": "It ran without an error."}
