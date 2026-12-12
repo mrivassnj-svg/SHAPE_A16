@@ -1,5 +1,8 @@
 # SHAPE A16
 .env
+config/groq_key.txt
+config/*.key
+config/*.txt
 .venv/
 venv/
 __pycache__/
