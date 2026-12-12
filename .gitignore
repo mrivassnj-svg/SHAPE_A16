@@ -1,0 +1,11 @@
+# SHAPE A16
+.env
+.venv/
+venv/
+__pycache__/
+*.pyc
+*.db
+.ipynb_checkpoints/
+.pytest_cache/
+.gradio/
+outputs/
